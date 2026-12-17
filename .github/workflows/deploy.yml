@@ -1,0 +1,38 @@
+name: Deploy
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+# Un seul déploiement à la fois : un 2e push attend la fin du 1er
+concurrency:
+  group: deploy-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      # appleboy/ssh-action vérifie l'hôte via une empreinte SHA256 :
+      # on la calcule à partir de la ligne known_hosts stockée en secret.
+      - name: Empreinte de l'hôte depuis SSH_KNOWN_HOSTS
+        id: host
+        env:
+          KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
+        run: |
+          printf '%s\n' "$KNOWN_HOSTS" > known_hosts
+          echo "fingerprint=$(ssh-keygen -lf known_hosts | head -n1 | cut -d' ' -f2)" >> "$GITHUB_OUTPUT"
+
+      - name: Déploiement en SSH
+        uses: appleboy/ssh-action@v1.2.5   # version figée
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          port: ${{ secrets.SSH_PORT }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_PRIVATE_KEY }}
+          fingerprint: ${{ steps.host.outputs.fingerprint }}
+          script: |
+            set -e
+            cd "${{ secrets.APP_DIR }}"
+            bash deploy.sh
